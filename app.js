@@ -16,6 +16,9 @@ const els = {
   accountName: document.getElementById("account-name"),
   error: document.getElementById("secret-error"),
   loadError: document.getElementById("load-error"),
+  privateErrorCard: document.getElementById("private-error-card"),
+  privateErrorTitle: document.getElementById("private-error-title"),
+  privateErrorText: document.getElementById("private-error-text"),
   clear: document.getElementById("btn-clear"),
   demo: document.getElementById("btn-demo"),
   scan: document.getElementById("btn-scan"),
@@ -74,6 +77,16 @@ let cameraStream = null;
 let cameraLoop = 0;
 let scanBusy = false;
 let buyerMode = false;
+let privateMode = false;
+let privateToken = null;
+let privateState = {
+  label: "",
+  period: 30,
+  expiresAtMs: 0,
+  fetching: false,
+  fatalError: false,
+  retryAfterMs: 0,
+};
 
 function setTheme(theme) {
   const next = theme === "light" || theme === "dark" ? theme : null;
@@ -334,6 +347,10 @@ function updateCountdown() {
 }
 
 async function tick() {
+  if (privateMode) {
+    tickPrivate();
+    return;
+  }
   if (!config) {
     updateCountdown();
     return;
@@ -613,6 +630,163 @@ async function startCamera() {
   cameraLoop = requestAnimationFrame(scanFrame);
 }
 
+function extractPrivateLinkId() {
+  const params = new URLSearchParams(location.search);
+  const qId = (params.get("id") || "").trim();
+  if (qId) return qId;
+  const match = location.pathname.match(/^\/c\/([A-Za-z0-9_-]{6,64})\/?$/);
+  return match ? match[1] : null;
+}
+
+function showPrivateError(title, text) {
+  document.body.classList.add("is-private-error");
+  els.privateErrorTitle.textContent = title;
+  els.privateErrorText.textContent = text;
+  els.privateErrorCard.hidden = false;
+  els.copy.disabled = true;
+  lastCode = "";
+  announce(`${title}. ${text}`);
+}
+
+function clearPrivateError() {
+  document.body.classList.remove("is-private-error");
+  els.privateErrorCard.hidden = true;
+  els.privateErrorTitle.textContent = "";
+  els.privateErrorText.textContent = "";
+}
+
+function updatePrivateCountdown() {
+  if (!privateState.expiresAtMs) return;
+  const period = privateState.period || 30;
+  const msLeft = Math.max(0, privateState.expiresAtMs - Date.now());
+  const remaining = Math.min(period, Math.max(1, Math.ceil(msLeft / 1000)));
+  const ratio = Math.min(1, Math.max(0, msLeft / (period * 1000)));
+  els.seconds.textContent = String(remaining);
+  els.ring.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - ratio));
+  els.bar.style.transform = `scaleX(${ratio})`;
+  document
+    .querySelector(".code-panel")
+    .classList.toggle("is-urgent", remaining <= 5);
+}
+
+async function fetchPrivateCode() {
+  if (!privateToken || privateState.fetching || privateState.fatalError) return;
+  privateState.fetching = true;
+  try {
+    const res = await fetch(`/api/code?id=${encodeURIComponent(privateToken)}`, {
+      cache: "no-store",
+      credentials: "omit",
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      if (res.status === 403) {
+        privateState.fatalError = true;
+        showPrivateError(
+          "Acceso restringido",
+          data.error || "No tienes permiso para consultar este enlace."
+        );
+        return;
+      }
+      if (res.status === 410) {
+        privateState.fatalError = true;
+        showPrivateError(
+          "Enlace desactivado",
+          data.error || "Este enlace fue desactivado por el administrador."
+        );
+        return;
+      }
+      if (res.status === 404) {
+        privateState.fatalError = true;
+        showPrivateError(
+          "Enlace no encontrado",
+          data.error || "Este enlace no existe o fue eliminado."
+        );
+        return;
+      }
+      privateState.retryAfterMs = Date.now() + 3000;
+      els.loadError.textContent = data.error || "No se pudo obtener el código. Reintentando…";
+      els.loadError.hidden = false;
+      return;
+    }
+
+    clearPrivateError();
+    clearError();
+    const label = data.label || "Tu código de verificación";
+    const period = Number(data.period) || 30;
+    const remaining = Math.max(1, Number(data.remainingSeconds) || period);
+    const code = String(data.code || "");
+
+    privateState.label = label;
+    privateState.period = period;
+    privateState.expiresAtMs = Date.now() + remaining * 1000;
+    privateState.retryAfterMs = 0;
+
+    els.titleBuyer.textContent = label;
+    els.issuer.textContent = label;
+    els.meta.textContent = "Enlace privado";
+    els.buyerInstruction.textContent =
+      period === 30
+        ? "Copia este código y pégalo donde te lo pidan. Cambia cada 30 segundos."
+        : `Copia este código y pégalo donde te lo pidan. Cambia cada ${period} segundos.`;
+
+    if (code && code !== lastCode) {
+      lastCode = code;
+      els.code.textContent = formatCode(code);
+      els.code.classList.remove("is-idle");
+      els.copy.disabled = false;
+      announce(`Código actualizado para ${label}.`);
+    }
+    updatePrivateCountdown();
+  } catch {
+    privateState.retryAfterMs = Date.now() + 3000;
+    els.loadError.textContent = "Error de conexión al consultar el código. Reintentando…";
+    els.loadError.hidden = false;
+  } finally {
+    privateState.fetching = false;
+  }
+}
+
+function tickPrivate() {
+  if (privateState.fatalError) return;
+  const now = Date.now();
+  if (privateState.retryAfterMs && now >= privateState.retryAfterMs) {
+    privateState.retryAfterMs = 0;
+    fetchPrivateCode();
+    return;
+  }
+  if (privateState.expiresAtMs) {
+    updatePrivateCountdown();
+    if (now >= privateState.expiresAtMs + 150 && !privateState.fetching) {
+      fetchPrivateCode();
+    }
+  }
+}
+
+function startPrivateMode(token) {
+  privateMode = true;
+  privateToken = token;
+  setBuyerMode(true, "Cargando código…");
+  els.buyerEditWrap.hidden = true;
+  els.code.textContent = "••••••";
+  els.code.classList.add("is-idle");
+  els.copy.disabled = true;
+  els.issuer.textContent = "Verificando enlace privado…";
+  els.meta.textContent = "";
+  fetchPrivateCode();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (
+    privateMode &&
+    !privateState.fatalError &&
+    document.visibilityState === "visible" &&
+    (!privateState.expiresAtMs || Date.now() >= privateState.expiresAtMs)
+  ) {
+    fetchPrivateCode();
+  }
+});
+
 function initTheme() {
   try {
     const saved = localStorage.getItem("codigo-2fa-theme");
@@ -671,7 +845,12 @@ window.addEventListener("pagehide", () => {
   stopCamera();
 });
 window.addEventListener("hashchange", () => {
+  const initialPrivateId = extractPrivateLinkId();
+if (initialPrivateId) {
+  startPrivateMode(initialPrivateId);
+} else {
   applyLocationHash();
+}
 });
 
 initTheme();

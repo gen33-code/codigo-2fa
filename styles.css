@@ -910,3 +910,30 @@ body.is-buyer #btn-copy {
     transition: none;
   }
 }
+
+/* Modo enlace privado — tarjeta de error */
+.private-error-card {
+  padding: 1.4rem 1.25rem;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  background: var(--danger-soft);
+  text-align: center;
+  margin: 0.75rem 0;
+}
+
+.private-error-title {
+  margin: 0 0 0.4rem;
+  font-size: 1.15rem;
+  color: var(--danger);
+}
+
+.private-error-text {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.96rem;
+}
+
+body.is-private-error .code-panel,
+body.is-private-error .buyer-instruction {
+  display: none;
+}

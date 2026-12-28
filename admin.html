@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Admin · Código 2FA</title>
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0f7a6c" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'none'; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/admin.css" />
+  </head>
+  <body class="admin-body">
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="/" aria-label="Código 2FA, inicio">
+          <img class="brand-mark" src="/favicon.svg" width="32" height="32" alt="" />
+          <span class="brand-name">Código 2FA</span>
+          <span class="admin-badge">Admin</span>
+        </a>
+        <div class="header-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-logout" hidden>
+            Salir
+          </button>
+          <button type="button" class="theme-toggle" id="btn-theme" aria-pressed="false">
+            <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M15.2 2.1a1 1 0 0 1 1.15 1.37 8 8 0 1 0 4.18 4.18 1 1 0 0 1 1.37 1.15A10 10 0 1 1 15.2 2.1z"
+              />
+            </svg>
+            <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12 4a1 1 0 0 1 1-1h0a1 1 0 0 1 1 1v1a1 1 0 0 1-2 0V4zm0 14a1 1 0 0 1 1 1v1a1 1 0 0 1-2 0v-1a1 1 0 0 1 1-1zm8-6a1 1 0 0 1 1 1h0a1 1 0 0 1-1 1h-1a1 1 0 0 1 0-2h1zM5 12a1 1 0 0 1-1 1H3a1 1 0 0 1 0-2h1a1 1 0 0 1 1 1zm12.66-5.66a1 1 0 0 1 1.41 0l.71.7a1 1 0 1 1-1.41 1.42l-.71-.71a1 1 0 0 1 0-1.41zM5.64 16.95a1 1 0 0 1 1.41 0l.71.71A1 1 0 0 1 6.34 19l-.7-.71a1 1 0 0 1 0-1.41zm12.72 0a1 1 0 0 1 0 1.41L17.66 19a1 1 0 1 1-1.42-1.41l.71-.71a1 1 0 0 1 1.41 0zM6.34 5.05a1 1 0 0 1 0 1.41l-.71.71A1 1 0 0 1 4.22 5.76l.71-.71a1 1 0 0 1 1.41 0zM12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"
+              />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="admin-main">
+      <!-- Loading -->
+      <section class="admin-card auth-card" id="view-loading">
+        <p class="muted-center">Cargando panel de administración…</p>
+      </section>
+
+      <!-- First-time setup -->
+      <section class="admin-card auth-card" id="view-setup" hidden>
+        <p class="eyebrow">Configuración inicial</p>
+        <h1>Crea tu contraseña de administrador</h1>
+        <p class="card-subtitle">
+          Esta pantalla aparece solo la primera vez. Tu contraseña se guarda cifrada en el servidor y protege tus enlaces privados, el historial de consultas y el bloqueo de IPs.
+        </p>
+        <form id="form-setup" class="stack-form">
+          <div class="field">
+            <label for="setup-password">Nueva contraseña (mínimo 6 caracteres)</label>
+            <input
+              id="setup-password"
+              type="password"
+              minlength="6"
+              maxlength="128"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="setup-password-confirm">Repite la contraseña</label>
+            <input
+              id="setup-password-confirm"
+              type="password"
+              minlength="6"
+              maxlength="128"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+          <p class="field-error" id="setup-error" role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-full" id="btn-setup-submit">
+            Guardar contraseña e ingresar
+          </button>
+        </form>
+      </section>
+
+      <!-- Login -->
+      <section class="admin-card auth-card" id="view-login" hidden>
+        <p class="eyebrow">Acceso restringido</p>
+        <h1>Iniciar sesión</h1>
+        <p class="card-subtitle">
+          Ingresa tu contraseña de administrador para gestionar enlaces 2FA, revisar consultas y bloquear IPs.
+        </p>
+        <form id="form-login" class="stack-form">
+          <div class="field">
+            <label for="login-password">Contraseña</label>
+            <input
+              id="login-password"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <p class="field-error" id="login-error" role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-full" id="btn-login-submit">
+            Ingresar al panel
+          </button>
+        </form>
+      </section>
+
+      <!-- Dashboard -->
+      <section id="view-dashboard" hidden>
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Consultas hoy</span>
+            <strong class="stat-value" id="stat-today">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Links activos</span>
+            <strong class="stat-value" id="stat-active">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">IPs bloqueadas</span>
+            <strong class="stat-value" id="stat-blocked">0</strong>
+          </div>
+        </div>
+
+        <div class="tabs-bar" role="tablist" aria-label="Secciones del panel">
+          <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="links">
+            Links privados
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="logs">
+            Consultas
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="blocks">
+            IPs bloqueadas
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm tab-refresh" id="btn-refresh" title="Actualizar datos">
+            ↻ Actualizar
+          </button>
+        </div>
+
+        <!-- TAB 1: LINKS -->
+        <div class="tab-panel" id="tab-links">
+          <div class="admin-card">
+            <h2 class="section-title">Crear enlace privado</h2>
+            <p class="card-subtitle">
+              La clave secreta queda guardada en el servidor. Quien abra el enlace solo verá el código 2FA temporal, nunca la clave.
+            </p>
+            <form id="form-create-link" class="stack-form">
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="link-label">Nombre de la cuenta o cliente</label>
+                  <input
+                    id="link-label"
+                    type="text"
+                    maxlength="100"
+                    placeholder="Ej. Netflix · Juan Pérez"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="link-note">Nota interna (opcional)</label>
+                  <input
+                    id="link-note"
+                    type="text"
+                    maxlength="300"
+                    placeholder="Ej. Plan mensual, vence el 15"
+                  />
+                </div>
+              </div>
+              <div class="field">
+                <label for="link-secret">Clave secreta (Base32) o enlace otpauth://</label>
+                <textarea
+                  id="link-secret"
+                  rows="2"
+                  autocomplete="off"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                  placeholder="Ej. JBSWY3DPEHPK3PXP o otpauth://totp/..."
+                  required
+                ></textarea>
+              </div>
+              <p class="field-error" id="create-link-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-primary" id="btn-create-link">
+                Crear enlace privado
+              </button>
+            </form>
+
+            <div class="created-banner" id="created-banner" hidden>
+              <p class="created-title">Enlace privado creado</p>
+              <div class="share-row">
+                <input id="created-url" type="text" readonly spellcheck="false" />
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-created">
+                  Copiar
+                </button>
+                <a
+                  class="btn btn-whatsapp btn-sm"
+                  id="btn-wa-created"
+                  href="https://wa.me/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  WhatsApp
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <div class="list-header">
+            <h2 class="section-title">Tus enlaces (<span id="links-count">0</span>)</h2>
+          </div>
+          <div id="links-list" class="cards-stack"></div>
+        </div>
+
+        <!-- TAB 2: LOGS -->
+        <div class="tab-panel" id="tab-logs" hidden>
+          <div class="admin-card filters-card">
+            <div class="filters-grid">
+              <div class="field">
+                <label for="filter-link">Enlace</label>
+                <select id="filter-link">
+                  <option value="">Todos los enlaces</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="filter-ip">Buscar IP</label>
+                <input id="filter-ip" type="text" placeholder="Ej. 190.160..." />
+              </div>
+              <div class="field">
+                <label for="filter-status">Estado</label>
+                <select id="filter-status">
+                  <option value="">Todos</option>
+                  <option value="ok">OK</option>
+                  <option value="blocked_ip">IP bloqueada</option>
+                  <option value="revoked">Enlace revocado</option>
+                  <option value="not_found">No encontrado</option>
+                </select>
+              </div>
+            </div>
+            <div class="filters-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-filters">
+                Filtrar
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm danger-text" id="btn-clear-logs">
+                Limpiar historial
+              </button>
+            </div>
+          </div>
+
+          <div class="list-header">
+            <h2 class="section-title">Registro de consultas (hora de Chile)</h2>
+          </div>
+          <div id="logs-list" class="cards-stack"></div>
+        </div>
+
+        <!-- TAB 3: BLOCKS -->
+        <div class="tab-panel" id="tab-blocks" hidden>
+          <div class="admin-card">
+            <h2 class="section-title">Bloquear dirección IP</h2>
+            <p class="card-subtitle">
+              Las IPs bloqueadas recibirán un mensaje de acceso restringido en todos tus enlaces privados.
+            </p>
+            <form id="form-block-ip" class="stack-form">
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="block-ip-input">Dirección IP (IPv4 o IPv6)</label>
+                  <input
+                    id="block-ip-input"
+                    type="text"
+                    placeholder="Ej. 190.160.12.34"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="block-reason-input">Motivo (opcional)</label>
+                  <input
+                    id="block-reason-input"
+                    type="text"
+                    maxlength="200"
+                    placeholder="Ej. Acceso no autorizado"
+                  />
+                </div>
+              </div>
+              <p class="field-error" id="block-ip-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-danger" id="btn-block-ip">
+                Bloquear IP
+              </button>
+            </form>
+          </div>
+
+          <div class="list-header">
+            <h2 class="section-title">IPs bloqueadas (<span id="blocks-count">0</span>)</h2>
+          </div>
+          <div id="blocks-list" class="cards-stack"></div>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="/admin.js"></script>
+  </body>
+</html>

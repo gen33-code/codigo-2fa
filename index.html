@@ -14,9 +14,9 @@
     <meta name="theme-color" content="#0f7a6c" />
     <meta name="referrer" content="no-referrer" />
     <link rel="canonical" href="https://gen33-code.github.io/codigo-2fa/" />
-    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32" />
-    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="es_LA" />
     <meta property="og:title" content="Generador de códigos 2FA online gratis" />
@@ -37,9 +37,9 @@
     <meta name="twitter:image" content="https://gen33-code.github.io/codigo-2fa/og.png" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'none'; connect-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'none'; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"
     />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="/styles.css" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -60,8 +60,8 @@
     <a class="skip-link" href="#herramienta">Ir al generador</a>
     <header class="site-header">
       <div class="header-inner">
-        <a class="brand" href="./" aria-label="Código 2FA, inicio">
-          <img class="brand-mark" src="favicon.svg" width="32" height="32" alt="" />
+        <a class="brand" href="/" aria-label="Código 2FA, inicio">
+          <img class="brand-mark" src="/favicon.svg" width="32" height="32" alt="" />
           <span class="brand-name">Código 2FA</span>
         </a>
         <button type="button" class="theme-toggle" id="btn-theme" aria-pressed="false">
@@ -105,6 +105,10 @@
             Copia este código y pégalo donde te lo pidan. Cambia cada 30 segundos.
           </p>
           <p class="field-error" id="load-error" role="alert" hidden></p>
+          <div class="private-error-card" id="private-error-card" role="alert" hidden>
+            <h2 class="private-error-title" id="private-error-title">No disponible</h2>
+            <p class="private-error-text" id="private-error-text"></p>
+          </div>
 
           <div class="field editor-only">
             <label for="secret-input">Clave secreta o enlace otpauth://</label>
@@ -203,7 +207,7 @@
           </div>
 
           <p class="buyer-edit-wrap" id="buyer-edit-wrap" hidden>
-            <a class="buyer-edit-link" id="link-own-code" href="./">Generar mi propio código</a>
+            <a class="buyer-edit-link" id="link-own-code" href="/">Generar mi propio código</a>
           </p>
           <p class="sr-live" id="live-status" role="status" aria-live="polite"></p>
         </div>
@@ -354,7 +358,7 @@
       </div>
     </div>
 
-    <script src="vendor/jsQR.js" defer></script>
-    <script type="module" src="app.js"></script>
+    <script src="/vendor/jsQR.js" defer></script>
+    <script type="module" src="/app.js"></script>
   </body>
 </html>
