@@ -3,7 +3,7 @@ import {
   parseInput,
   remainingSeconds,
 } from "./totp.js";
-import { parseHash } from "./share.js";
+import { buildShareUrl, parseHash } from "./share.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -183,6 +183,7 @@ function setIdleCountdown() {
 }
 
 function setIdleCode() {
+  $("share-box").hidden = true;
   lastCode = "";
   els.code.textContent = IDLE_TEXT;
   els.code.classList.add("is-idle");
@@ -204,6 +205,7 @@ function setLinkMode(on) {
 
 async function applyConfig(next, { announceReady = false } = {}) {
   config = next;
+  $("share-box").hidden = true;
   if (!config) {
     clearError();
     setIdleCode();
@@ -223,6 +225,7 @@ async function applyConfig(next, { announceReady = false } = {}) {
     els.code.classList.remove("is-idle");
     els.code.disabled = false;
     els.copy.disabled = false;
+    $("share-box").hidden = privateMode || linkMode;
     const label = displayLabel(config);
     setAccountLabel(linkMode ? label : "");
     setMeta(formatMeta(config));
@@ -364,6 +367,99 @@ async function pasteKey() {
   announce("Mantén presionado el recuadro y elige Pegar.");
 }
 
+/* ---------- Compartir enlace ---------- */
+
+let shareToastTimer = 0;
+
+function showShareToast(text) {
+  const toast = $("share-toast");
+  window.clearTimeout(shareToastTimer);
+  toast.textContent = text;
+  toast.hidden = false;
+  shareToastTimer = window.setTimeout(() => {
+    toast.hidden = true;
+    toast.textContent = "";
+  }, 2500);
+}
+
+function canNativeShare() {
+  if (typeof navigator.share !== "function") return false;
+  const ua = navigator.userAgent || "";
+  const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  return Boolean(phone || touch);
+}
+
+function currentShareUrl() {
+  if (!config || privateMode || linkMode || $("share-box").hidden) return null;
+  // Usa la página actual sin parámetros de consulta.
+  return buildShareUrl(config, location.href);
+}
+
+function fallbackCopyShare(url) {
+  const previous = document.activeElement;
+  const tmp = document.createElement("textarea");
+  tmp.value = url;
+  tmp.setAttribute("readonly", "");
+  tmp.className = "copy-buffer";
+  document.body.appendChild(tmp);
+  let ok = false;
+  try {
+    tmp.select();
+    tmp.setSelectionRange(0, tmp.value.length);
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  } finally {
+    tmp.remove();
+    if (previous && typeof previous.focus === "function") previous.focus({ preventScroll: true });
+  }
+  return ok;
+}
+
+async function copyShareLink(url = currentShareUrl()) {
+  if (!url) return;
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+      ok = true;
+    }
+  } catch {
+    ok = false;
+  }
+  if (!ok) ok = fallbackCopyShare(url);
+  showShareToast(ok ? "Link copiado" : "No se pudo copiar el enlace. Inténtalo de nuevo.");
+}
+
+async function shareCode() {
+  const url = currentShareUrl();
+  if (!url) return;
+  if (canNativeShare()) {
+    const data = { title: "Código 2FA", url };
+    let supported = true;
+    try {
+      if (typeof navigator.canShare === "function") supported = navigator.canShare(data);
+    } catch {
+      supported = true;
+    }
+    if (supported) {
+      try {
+        await navigator.share(data);
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+  }
+  await copyShareLink(url);
+}
+
+$("btn-share-copy").hidden = !canNativeShare();
+$("btn-share").addEventListener("click", shareCode);
+$("btn-share-copy").addEventListener("click", () => copyShareLink());
+
 /* ---------- Enlaces compartidos #k=... ---------- */
 
 async function applyLocationHash() {
@@ -392,10 +488,10 @@ async function applyLocationHash() {
     return;
   }
 
-  // Enlace compartido #k=...: se rellena el recuadro con la clave y se muestra el código.
-  setLinkMode(false);
-  els.input.value = parsed.secret;
-  els.clear.hidden = false;
+  // Enlace compartido #k=...: muestra directamente el código, listo para copiar.
+  setLinkMode(true);
+  els.input.value = "";
+  els.clear.hidden = true;
   await applyConfig(parsed, { announceReady: true });
 }
 

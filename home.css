@@ -820,3 +820,211 @@ body.is-link .pane-output {
     transition: none !important;
   }
 }
+
+/* Compartir código */
+.share-box {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.share-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.share-buttons .btn {
+  flex: 1 1 auto;
+  min-height: 2.8rem;
+  padding: 0.6rem 0.8rem;
+}
+
+.btn-share {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--accent);
+}
+
+.btn-share:hover {
+  border-color: var(--accent);
+}
+
+body.is-link .share-box {
+  display: none;
+}
+
+.share-note {
+  margin: 0.55rem 0 0;
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* Contacto */
+.contact {
+  width: 100%;
+  margin-top: 1.25rem;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+body.is-link .contact {
+  max-width: 460px;
+}
+
+.contact-text {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.btn-contact {
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  background: #25d366;
+  border-color: #25d366;
+  color: #062b16;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.btn-contact:hover {
+  background: #38dc76;
+  border-color: #38dc76;
+}
+
+.btn-contact svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.contact-number {
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 50;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  padding: 0.75rem 1.1rem;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+
+.copy-buffer {
+  position: fixed;
+  top: 0;
+  left: -9999px;
+}
+
+@media (max-width: 519px) {
+  .home-main {
+    padding-top: 0.85rem;
+    padding-bottom: 1rem;
+  }
+  .pane {
+    padding: 1rem;
+  }
+  textarea#secret-input {
+    min-height: 4.5rem;
+  }
+  .input-actions {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 0.6rem;
+    margin-top: 0.75rem;
+  }
+  .input-actions .btn {
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+    min-height: 2.8rem;
+  }
+  .scan-group .scan-upload {
+    width: 2.6rem;
+    flex-basis: 2.6rem;
+  }
+  .share-buttons .btn {
+    font-size: 0.9rem;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+}
+
+@media (max-width: 349px) {
+  .input-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .share-buttons .btn {
+    flex-basis: 100%;
+  }
+}
+
+@media (min-width: 860px) {
+  .contact {
+    flex-direction: row;
+    justify-content: center;
+    gap: 1rem;
+  }
+  .btn-contact {
+    width: auto;
+  }
+}
+
+@media (max-width: 519px) {
+  textarea#secret-input {
+    min-height: 4rem;
+  }
+  .pane-head {
+    margin-bottom: 0.55rem;
+  }
+  .share-box {
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+  }
+  .totp-code {
+    margin: 0.9rem 0;
+    min-height: 4.6rem;
+  }
+  body.is-link .totp-code {
+    margin: 1.4rem 0 1.2rem;
+    min-height: 5.8rem;
+  }
+  .privacy-line {
+    margin-top: 0.8rem;
+  }
+  .contact {
+    margin-top: 0.8rem;
+    padding: 0.75rem;
+    gap: 0.5rem;
+  }
+  .btn-contact {
+    font-size: 0.88rem;
+    padding: 0.65rem 0.5rem;
+    gap: 0.15rem 0.35rem;
+  }
+}
