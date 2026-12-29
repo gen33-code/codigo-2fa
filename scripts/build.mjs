@@ -22,6 +22,7 @@ const assets = [
   "og.png",
   "robots.txt",
   "vendor",
+  "home.css",
 ];
 
 for (const item of assets) {
