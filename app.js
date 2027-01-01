@@ -4,7 +4,7 @@ import {
   remainingSeconds,
 } from "./totp.js";
 import { buildShareUrl, parseHash } from "./share.js";
-import { apiUrl, backendUnavailableMessage, isGitHubPagesHost, siteBase } from "./paths.js";
+import { apiUrl, backendUnavailableMessage, isGitHubPagesHost, isNativeApp, siteBase } from "./paths.js";
 
 const PERSIST_KEY = "codigo-2fa-accounts";
 const PERSIST_FLAG = "codigo-2fa-persist";
@@ -244,9 +244,11 @@ function persistAccountsIfNeeded() {
 
 function loadPersistedAccounts() {
   try {
-    persistSecrets = localStorage.getItem(PERSIST_FLAG) === "1";
+    const storedFlag = localStorage.getItem(PERSIST_FLAG);
+    persistSecrets = storedFlag === "1" || (isNativeApp() && storedFlag == null);
     const box = $("persist-secrets");
     if (box) box.checked = persistSecrets;
+    if (isNativeApp() && storedFlag == null) persistAccountsIfNeeded();
     if (!persistSecrets) return;
     const raw = localStorage.getItem(PERSIST_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
@@ -371,7 +373,7 @@ async function applyConfig(next, { announceReady = false } = {}) {
     els.code.classList.remove("is-idle");
     els.code.disabled = false;
     els.copy.disabled = false;
-    $("share-box").hidden = privateMode || linkMode;
+    $("share-box").hidden = privateMode || linkMode || isNativeApp();
     const label = displayLabel(config);
     setAccountLabel(linkMode ? label : label && accounts.length > 1 ? label : "");
     setMeta(formatMeta(config));
@@ -493,6 +495,14 @@ async function tick() {
 
 async function copyText(value) {
   try {
+    if (window.Codigo2FAAndroid && typeof window.Codigo2FAAndroid.copyText === "function") {
+      window.Codigo2FAAndroid.copyText(String(value));
+      return true;
+    }
+  } catch {
+    /* fallback below */
+  }
+  try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(value);
       return true;
@@ -540,6 +550,18 @@ async function copyCode() {
 }
 
 async function pasteKey() {
+  try {
+    if (window.Codigo2FAAndroid && typeof window.Codigo2FAAndroid.readClipboard === "function") {
+      const nativeText = window.Codigo2FAAndroid.readClipboard();
+      if (nativeText && String(nativeText).trim()) {
+        fillSecret(String(nativeText).trim());
+        announce("Clave pegada.");
+        return;
+      }
+    }
+  } catch {
+    /* sigue con el portapapeles del navegador */
+  }
   try {
     if (navigator.clipboard && navigator.clipboard.readText) {
       const text = await navigator.clipboard.readText();
@@ -870,7 +892,7 @@ async function fetchPrivateCode() {
   if (!privateToken || privateState.fetching || privateState.fatalError) return;
   privateState.fetching = true;
   try {
-    if (isGitHubPagesHost()) {
+    if (isGitHubPagesHost() || isNativeApp()) {
       privateState.fatalError = true;
       showPrivateError("Backend no disponible", backendUnavailableMessage());
       return;
@@ -1055,11 +1077,28 @@ window.addEventListener("hashchange", () => {
   if (!privateMode) applyLocationHash();
 });
 
+function initNativeApp() {
+  if (!isNativeApp()) return;
+  document.body.classList.add("is-native-app");
+  const persistLabel = document.querySelector(".persist-opt span");
+  if (persistLabel) persistLabel.textContent = "Recordar las claves en este teléfono";
+  const persistNote = $("persist-note");
+  if (persistNote) {
+    persistNote.textContent =
+      "Si activas esta opción, las claves secretas se guardan solo en este teléfono. No se envían a ningún servidor.";
+  }
+  const privacy = document.querySelector("#privacy-line span");
+  if (privacy) {
+    privacy.textContent = "La clave se procesa solo en este teléfono y no se envía a ningún servidor.";
+  }
+}
+
 initTheme();
+initNativeApp();
 setIdleCode();
 window.setInterval(tick, 200);
 
-if ("serviceWorker" in navigator) {
+if (!isNativeApp() && "serviceWorker" in navigator) {
   const swUrl = `${siteBase()}sw.js`;
   navigator.serviceWorker.register(swUrl, { scope: siteBase() }).catch(() => {
     /* offline install is optional */
