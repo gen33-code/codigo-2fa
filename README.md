@@ -18,6 +18,62 @@ El mismo código puede publicarse en Netlify para usar el backend: enlaces priva
 
 Esta herramienta no sustituye guardar las claves de respaldo en un gestor de contraseñas.
 
+## Aplicación Android (APK, sin conexión)
+
+Hay una app Android llamada **Código 2FA**. Empaqueta el generador dentro del APK, así que funciona **sin internet**: no pide permiso de red y no envía la clave a ningún servidor.
+
+Descarga el APK desde las releases del repositorio:
+
+https://github.com/gen33-code/codigo-2fa/releases
+
+### Cómo instalarla
+
+1. En el teléfono, abre el enlace de la release y descarga `codigo-2fa-1.0.0.apk` (o el archivo `.apk` de la versión más reciente).
+2. Ábrelo. Si Android lo pide, permite instalar aplicaciones de orígenes desconocidos para el navegador o el administrador de archivos.
+3. Abre **Código 2FA**.
+4. Pega una clave Base32 o un enlace `otpauth://`, o escanea un QR con la cámara / una imagen.
+5. Puedes tener varias cuentas. En la app, la opción de recordar las claves viene activada para que sigan en el teléfono; puedes desmarcarla.
+6. El permiso de cámara solo se pide si pulsas **Escanear QR**. También puedes subir una foto del QR.
+
+Los enlaces privados y el panel `/admin` necesitan el backend de Netlify. En la app no están disponibles: el generador local sí funciona.
+
+### Compilar el APK
+
+Hace falta JDK 17+ y el SDK de Android (API 35):
+
+```bash
+python3 -m pip install pillow
+python3 scripts/make-android-icons.py
+node scripts/prepare-android-assets.mjs
+cd android
+./gradlew assembleRelease
+```
+
+El APK queda en `android/app/build/outputs/apk/release/app-release.apk`.
+
+### Firma y actualizaciones
+
+Para que una versión nueva se instale encima de la anterior, todas las APK tienen que firmarse con **la misma clave**. El workflow de GitHub Actions usa estos secretos del repositorio, si existen:
+
+- `ANDROID_KEYSTORE_BASE64`: el archivo `.jks` o `.keystore` codificado en Base64
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+Si esos secretos no están, el workflow genera una clave solo para esa ejecución. El APK se instala, pero una release posterior firmada con otra clave **no** se podrá actualizar encima: habría que desinstalar la app (y se pierden las claves guardadas). No subas el keystore ni las contraseñas al repositorio.
+
+Para crear la clave y los secretos (en tu máquina):
+
+```bash
+keytool -genkeypair -noprompt -keystore codigo-2fa-release.jks -alias codigo2fa \
+  -keyalg RSA -keysize 2048 -validity 10000
+base64 -w 0 codigo-2fa-release.jks > codigo-2fa-release.jks.b64
+```
+
+Luego, en GitHub: Settings → Secrets and variables → Actions, y guarda el contenido del `.b64` y las contraseñas. Conserva el `.jks` en un lugar seguro.
+
+El workflow **Android APK** compila en pull requests y en `main`. Publica un GitHub Release con el APK cuando hay una etiqueta `v*` o cuando se lanza a mano (`workflow_dispatch`).
+
 ## Compartir un código
 
 Puedes generar un enlace para que otra persona vea el código en vivo. El secreto viaja en el fragmento de la URL (`#k=...`), no en la query, y no se envía al servidor.

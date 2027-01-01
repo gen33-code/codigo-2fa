@@ -21,6 +21,15 @@ export function isGitHubPagesHost(hostname = typeof location !== "undefined" ? l
   return /(^|\.)github\.io$/i.test(String(hostname || ""));
 }
 
+export function isNativeApp() {
+  if (typeof window !== "undefined" && window.__CODIGO_2FA_NATIVE__ === true) return true;
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+  return /Codigo2FAApp\//.test(ua);
+}
+
 export function backendUnavailableMessage() {
+  if (isNativeApp()) {
+    return "Esta aplicación funciona sin conexión. Los enlaces privados y el panel de administración no están disponibles en la app.";
+  }
   return "Los enlaces privados y el panel de administración necesitan el backend de Netlify. Esta copia estática (por ejemplo GitHub Pages) solo genera códigos en tu navegador.";
 }

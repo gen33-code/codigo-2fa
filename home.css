@@ -948,6 +948,11 @@ body.is-link .contact {
   max-width: 460px;
 }
 
+body.is-native-app .contact,
+body.is-native-app .share-box {
+  display: none !important;
+}
+
 .contact-text {
   margin: 0;
   color: var(--ink);

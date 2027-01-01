@@ -6,3 +6,12 @@ tests/node-results.json
 node_modules/
 dist/
 .netlify/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/www/
+*.jks
+*.keystore
+keystore.properties
+.kotlin/
