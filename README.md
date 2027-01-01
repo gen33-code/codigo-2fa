@@ -1,49 +1,106 @@
 # Código 2FA
 
-Generador de códigos 2FA (TOTP) que funciona por completo en el navegador. Gratis, sin cuentas y sin enviar la clave secreta a ningún servidor.
+Generador de códigos 2FA (TOTP) que funciona en el navegador. La página pública calcula los códigos en tu dispositivo.
 
-**Sitio:** https://gen33-code.github.io/codigo-2fa/
+**Sitio público (GitHub Pages):** https://gen33-code.github.io/codigo-2fa/
 
-## Qué hace
+El mismo código puede publicarse en Netlify para usar el backend: enlaces privados revocables, panel `/admin` y registro de consultas.
+
+## Qué hace la página pública
 
 - Pega una clave Base32 o un enlace `otpauth://totp/…`.
-- Muestra el código de 6 dígitos (o el que indique el enlace), con cuenta regresiva de 30 segundos y botón para copiar.
+- Muestra el código, la cuenta regresiva y un botón para copiar.
+- Permite tener varias cuentas a la vez, solo en el navegador.
+- Por defecto **no guarda** las claves. Si marcas “Recordar las claves en este navegador”, se escriben en `localStorage` de ese dispositivo.
 - Permite escanear un código QR con la cámara o subir una imagen.
 - Calcula los tokens con la Web Crypto API, según RFC 6238 (SHA-1, SHA-256 o SHA-512).
-- No guarda secretos, no usa analítica y sigue funcionando si te desconectas después de cargar la página.
+- Se puede instalar como aplicación (PWA) y, después de la primera carga, sigue generando códigos sin conexión.
 
 Esta herramienta no sustituye guardar las claves de respaldo en un gestor de contraseñas.
 
 ## Compartir un código
 
-Puedes generar un enlace para que otra persona vea el código en vivo, sin mostrarle la clave en pantalla. El secreto viaja solo en el fragmento de la URL (`#k=...`), nunca en la query, y no se envía al servidor.
+Puedes generar un enlace para que otra persona vea el código en vivo. El secreto viaja en el fragmento de la URL (`#k=...`), no en la query, y no se envía al servidor.
+
+**Ese enlace contiene la clave secreta** y queda en el historial del navegador. Compártelo solo con quien corresponda.
 
 Ejemplo: `https://gen33-code.github.io/codigo-2fa/#k=JBSWY3DPEHPK3PXP`
 
-Quien tenga el enlace puede calcular el mismo código, así que compártelo solo con quien corresponda. Esta herramienta no sustituye guardar las claves de respaldo en un gestor de contraseñas.
+## Backend en Netlify
+
+GitHub Pages solo sirve archivos estáticos. Los enlaces privados (`/c/<id>` o `?id=`) y el panel de administración necesitan el despliegue de Netlify, con Functions y Blobs.
+
+En GitHub Pages esas funciones muestran un mensaje claro y no intentan adivinar un servidor.
+
+### Qué guarda el backend
+
+La página pública no envía la clave. El backend de enlaces privados **sí guarda**:
+
+- la clave secreta **cifrada** con AES-GCM (`SECRETS_KEY`);
+- metadatos del enlace (nombre, nota, caducidad, si está activo);
+- un registro de consultas con IP, ubicación aproximada y dispositivo.
+
+No es cierto que el servidor “no guarde claves” cuando usas enlaces privados. El cifrado reduce el riesgo si alguien lee el almacén, pero quien tenga `SECRETS_KEY` y los blobs puede recuperar las claves.
+
+Los enlaces privados caducan solos (7 días por defecto, entre 1 y 90). Las consultas a `/api/code` tienen límite de frecuencia.
+
+### Variables de entorno (Netlify)
+
+Configúralas en Site settings → Environment variables, con alcance Functions:
+
+| Variable | Obligatoria | Uso |
+| --- | --- | --- |
+| `ADMIN_PASSWORD` | Sí | Contraseña del panel. Ya no se puede crear desde el navegador. |
+| `SECRETS_KEY` | Sí | Clave AES-256. Usa 64 caracteres hexadecimales (`openssl rand -hex 32`). |
+| `SESSION_SECRET` | Recomendada | Firma de la cookie de sesión del panel. |
+
+Sin `ADMIN_PASSWORD` el panel queda cerrado. Sin `SECRETS_KEY` no se pueden crear ni leer enlaces privados.
+
+### Panel de administración
+
+1. Publica el sitio en Netlify (el `netlify.toml` ya define build, Functions y redirecciones).
+2. Define las variables de entorno y vuelve a desplegar.
+3. Abre `/admin` e inicia sesión con `ADMIN_PASSWORD`.
+
+Desde el panel puedes crear enlaces, revocarlos, ver consultas y bloquear IPs.
 
 ## Uso local
 
-Sirve la carpeta con cualquier servidor estático, por ejemplo:
+Instala dependencias y sirve la carpeta:
 
 ```bash
+npm ci
 python3 -m http.server 8080
 ```
 
 Luego abre `http://localhost:8080`.
 
+Para probar Functions y Blobs en local hace falta Netlify CLI (`netlify dev`) y las variables de entorno anteriores.
+
 ## Pruebas
 
-Las pruebas comparan la implementación con los vectores de RFC 6238 y con [pyotp](https://github.com/pyauth/pyotp):
+```bash
+npm ci
+npm test
+```
+
+Las pruebas cubren TOTP (RFC 6238), el backend, el cifrado de claves y el parseo estricto de `digits`/`period`. La comparación opcional con pyotp:
 
 ```bash
-node tests/totp-test.mjs
 python3 tests/compare-pyotp.py
 ```
 
+(`compare-pyotp.py` necesita que `tests/totp-test.mjs` haya escrito `tests/node-results.json`.)
+
+## GitHub Pages y CI
+
+El workflow de CI instala dependencias y ejecuta `npm test` en pushes y pull requests.
+
+El workflow de Pages publica el sitio estático **después** de que pasen las pruebas. En GitHub: Settings → Pages → Source: **GitHub Actions**. Si Pages sigue desplegando desde la rama `main`, GitHub puede publicar el sitio sin esperar a ese workflow.
+
 ## Dominio propio
 
-Si más adelante quieres un dominio personalizado, se puede apuntar a esta misma publicación de GitHub Pages.
+Si más adelante quieres un dominio personalizado, se puede apuntar a GitHub Pages o a Netlify, según uses solo el generador o también el backend.
 
 ## Licencia
 

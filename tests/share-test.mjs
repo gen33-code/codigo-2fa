@@ -139,6 +139,16 @@ function main() {
     assert(err.code === "invalid-digits", "rechaza dígitos inválidos en el hash");
   }
 
+  try {
+    parseHash("#k=JBSWY3DPEHPK3PXP&d=8abc");
+    assert(false, "debe rechazar d=8abc");
+  } catch (err) {
+    assert(err.code === "invalid-digits", "rechaza dígitos mal formados en el hash");
+  }
+
+  const longPeriod = parseHash("#k=JBSWY3DPEHPK3PXP&p=3600");
+  assert(longPeriod.period === 3600, "acepta periodo 3600 en el hash");
+
   console.log(`\nResultado: ${passed} ok, ${failed} fallos`);
   if (failed) process.exit(1);
 }

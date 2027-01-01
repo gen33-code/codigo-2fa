@@ -1,3 +1,7 @@
+process.env.ADMIN_PASSWORD = "SuperPassword2026";
+process.env.SESSION_SECRET = "test-session-secret-value";
+process.env.SECRETS_KEY = "a".repeat(64);
+
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -19,6 +23,7 @@ import { handleAdminAuthRequest } from "../netlify/functions/admin-auth.mjs";
 import { handleAdminLinksRequest } from "../netlify/functions/admin-links.mjs";
 import { handleAdminLogsRequest } from "../netlify/functions/admin-logs.mjs";
 import { handleAdminBlocksRequest } from "../netlify/functions/admin-blocks.mjs";
+import { getLink } from "../netlify/lib/store.mjs";
 
 function createMemoryStore() {
   const map = new Map();
@@ -97,6 +102,12 @@ test("otpauth://totp URI parsing extracts secret, label, issuer, digits, period"
   assert.equal(parsed.period, 30);
 
   assert.throws(() => parseSecretOrUri("otpauth://hotp/Test?secret=JBSWY3DPEHPK3PXP"), /totp/);
+  assert.throws(
+    () => parseSecretOrUri("otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP&digits=8abc"),
+    /Dígitos/
+  );
+  const longPeriod = parseSecretOrUri("otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP&period=3600");
+  assert.equal(longPeriod.period, 3600);
 });
 
 test("Password hashing (scrypt) and HMAC session tokens", () => {
@@ -136,13 +147,16 @@ test("End-to-end admin auth, private links, code queries, revocation, and IP blo
   // 1. Initial auth state is unconfigured & unauthenticated
   let res = await handleAdminAuthRequest(new Request("https://app.test/api/admin/auth"), mockCtx, store);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { configured: false, authenticated: false });
+  const authInfo = await res.json();
+  assert.equal(authInfo.configured, true);
+  assert.equal(authInfo.authenticated, false);
+  assert.equal(authInfo.setupDisabled, true);
 
   // Unauthenticated access to admin endpoints is rejected (401)
   res = await handleAdminLinksRequest(new Request("https://app.test/api/admin/links"), mockCtx, store);
   assert.equal(res.status, 401);
 
-  // 2. First-time setup sets password and returns HttpOnly session cookie
+  // 2. Public first-run setup is disabled; login uses ADMIN_PASSWORD
   res = await handleAdminAuthRequest(
     new Request("https://app.test/api/admin/auth", {
       method: "POST",
@@ -152,21 +166,20 @@ test("End-to-end admin auth, private links, code queries, revocation, and IP blo
     mockCtx,
     store
   );
-  assert.equal(res.status, 200);
-  const cookie = extractCookieHeader(res);
-  assert.ok(cookie.startsWith("c2fa_admin_session="));
+  assert.equal(res.status, 403);
 
-  // Second setup attempt must be locked (409)
   res = await handleAdminAuthRequest(
     new Request("https://app.test/api/admin/auth", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "setup", password: "AnotherPassword" }),
+      body: JSON.stringify({ action: "login", password: "SuperPassword2026" }),
     }),
     mockCtx,
     store
   );
-  assert.equal(res.status, 409);
+  assert.equal(res.status, 200);
+  const cookie = extractCookieHeader(res);
+  assert.ok(cookie.startsWith("c2fa_admin_session="));
 
   // 3. Create a private link using otpauth:// URI
   res = await handleAdminLinksRequest(
@@ -187,6 +200,13 @@ test("End-to-end admin auth, private links, code queries, revocation, and IP blo
   assert.equal(link.label, "Cuenta Cliente A");
   assert.equal(link.secret, undefined); // never exposed!
   assert.equal(link.maskedSecret, "JBSW••••3PXP");
+  assert.ok(link.expiresAt);
+
+  const stored = await store.get(`link/${link.id}`, { type: "json" });
+  assert.ok(String(stored.secret).startsWith("enc:v1:"));
+  assert.equal(stored.secret.includes("JBSWY3DPEHPK3PXP"), false);
+  const opened = await getLink(store, link.id);
+  assert.equal(opened.secret, "JBSWY3DPEHPK3PXP");
 
   // 4. Query /api/code?id=<id> -> returns 6-digit code, hides secret, logs audit data
   res = await handleCodeRequest(
@@ -220,6 +240,9 @@ test("End-to-end admin auth, private links, code queries, revocation, and IP blo
     store
   );
   assert.equal(res.status, 410);
+
+  const afterRevokeLookup = await store.get(`link/${link.id}`, { type: "json" });
+  assert.equal(afterRevokeLookup.active, false);
 
   // Reactivate link
   await handleAdminLinksRequest(
@@ -286,4 +309,90 @@ test("End-to-end admin auth, private links, code queries, revocation, and IP blo
     store
   );
   assert.equal(res.status, 200);
+});
+
+test("Expired private links return 410 and a lookup cannot revive a revoked record", async () => {
+  const store = createMemoryStore();
+  const mockCtx = { ip: "10.0.0.8", geo: { city: "Lima", country: { code: "PE", name: "Perú" } } };
+  const login = await handleAdminAuthRequest(
+    new Request("https://app.test/api/admin/auth", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "login", password: "SuperPassword2026" }),
+    }),
+    mockCtx,
+    store
+  );
+  const cookie = extractCookieHeader(login);
+
+  let res = await handleAdminLinksRequest(
+    new Request("https://app.test/api/admin/links", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        label: "Temporal",
+        secret: "JBSWY3DPEHPK3PXP",
+        ttlDays: 1,
+      }),
+    }),
+    mockCtx,
+    store
+  );
+  const { link } = await res.json();
+  const raw = await store.get(`link/${link.id}`, { type: "json" });
+  raw.expiresAt = new Date(Date.now() - 1000).toISOString();
+  await store.setJSON(`link/${link.id}`, raw);
+
+  res = await handleCodeRequest(
+    new Request(`https://app.test/api/code?id=${link.id}`),
+    mockCtx,
+    store
+  );
+  assert.equal(res.status, 410);
+  const expiredBody = await res.json();
+  assert.match(expiredBody.error, /expir/i);
+
+  raw.expiresAt = new Date(Date.now() + 86400000).toISOString();
+  raw.active = true;
+  await store.setJSON(`link/${link.id}`, raw);
+
+  const stale = await getLink(store, link.id);
+  await handleAdminLinksRequest(
+    new Request("https://app.test/api/admin/links", {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ id: link.id, active: false }),
+    }),
+    mockCtx,
+    store
+  );
+  // Simula la carrera antigua: un lookup tardío ya no reescribe el enlace completo.
+  res = await handleCodeRequest(
+    new Request(`https://app.test/api/code?id=${link.id}`),
+    mockCtx,
+    store
+  );
+  assert.equal(res.status, 410);
+  const after = await store.get(`link/${link.id}`, { type: "json" });
+  assert.equal(after.active, false);
+  assert.equal(stale.active, true);
+});
+
+test("Code lookups are rate limited and unknown ids do not flood the log", async () => {
+  const store = createMemoryStore();
+  const mockCtx = { ip: "10.0.0.9", geo: {} };
+  let lastStatus = 0;
+  for (let i = 0; i < 32; i++) {
+    const res = await handleCodeRequest(
+      new Request("https://app.test/api/code?id=missingLink01"),
+      mockCtx,
+      store
+    );
+    lastStatus = res.status;
+  }
+  assert.equal(lastStatus, 429);
+
+  const { getLogs } = await import("../netlify/lib/store.mjs");
+  const logs = await getLogs(store);
+  assert.ok(logs.length <= 5);
 });

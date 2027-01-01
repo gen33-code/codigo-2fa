@@ -89,6 +89,23 @@ async function main() {
   }
 
   try {
+    parseOtpauth("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=8abc");
+    assert(false, "debe rechazar digits=8abc");
+  } catch (err) {
+    assert(err.code === "invalid-digits", "rechaza dígitos mal formados");
+  }
+
+  const longPeriod = parseOtpauth("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=3600");
+  assert(longPeriod.period === 3600, "acepta periodo de 3600 s");
+
+  try {
+    parseOtpauth("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=3601");
+    assert(false, "debe rechazar periodo > 3600");
+  } catch (err) {
+    assert(err.code === "invalid-period", "rechaza periodo mayor a 3600");
+  }
+
+  try {
     base32Decode("JBSWY3DPEHPK3PXP0");
     assert(false, "debe rechazar Base32 inválido");
   } catch (err) {

@@ -47,6 +47,15 @@ export function mapAlgorithm(raw) {
   return map[key];
 }
 
+export const MAX_TOTP_PERIOD = 3600;
+
+export function parseStrictInt(raw, fallback) {
+  if (raw == null || raw === "") return fallback;
+  const text = String(raw).trim();
+  if (!/^[0-9]+$/.test(text)) return NaN;
+  return Number(text);
+}
+
 export function parseOtpauth(uri) {
   let url;
   try {
@@ -69,12 +78,12 @@ export function parseOtpauth(uri) {
     throw Object.assign(new Error("missing-secret"), { code: "missing-secret" });
   }
 
-  const digits = parseInt(params.get("digits") || "6", 10);
-  const period = parseInt(params.get("period") || "30", 10);
+  const digits = parseStrictInt(params.get("digits"), 6);
+  const period = parseStrictInt(params.get("period"), 30);
   if (![6, 7, 8].includes(digits)) {
     throw Object.assign(new Error("invalid-digits"), { code: "invalid-digits" });
   }
-  if (!Number.isFinite(period) || period < 1 || period > 180) {
+  if (!Number.isInteger(period) || period < 1 || period > MAX_TOTP_PERIOD) {
     throw Object.assign(new Error("invalid-period"), { code: "invalid-period" });
   }
 

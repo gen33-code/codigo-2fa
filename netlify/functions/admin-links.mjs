@@ -26,10 +26,13 @@ function sanitizeLinkForAdmin(link) {
     label: link.label,
     note: link.note || "",
     active: link.active !== false,
+    expired: Boolean(link.expiresAt && Date.parse(link.expiresAt) <= Date.now()),
+    expiresAt: link.expiresAt || null,
+    ttlDays: link.ttlDays || null,
     algorithm: link.algorithm || "SHA-1",
     digits: link.digits || 6,
     period: link.period || 30,
-    maskedSecret: maskSecret(link.secret),
+    maskedSecret: link.secret ? maskSecret(link.secret) : "••••••••",
     currentCode: preview?.code || null,
     remainingSeconds: preview?.remainingSeconds ?? null,
     createdAt: link.createdAt,
@@ -75,16 +78,23 @@ export async function handleAdminLinksRequest(req, _context, store) {
       String(body?.label || "").trim() || parsed.label || "Cuenta 2FA";
     const note = String(body?.note || "").trim();
 
-    const created = await createLink(store, {
-      label,
-      secret: parsed.secret,
-      algorithm: parsed.algorithm,
-      digits: parsed.digits,
-      period: parsed.period,
-      note,
-    });
-
-    return jsonResponse({ link: sanitizeLinkForAdmin(created) }, 201);
+    try {
+      const created = await createLink(store, {
+        label,
+        secret: parsed.secret,
+        algorithm: parsed.algorithm,
+        digits: parsed.digits,
+        period: parsed.period,
+        note,
+        ttlDays: body?.ttlDays,
+      });
+      return jsonResponse({ link: sanitizeLinkForAdmin(created) }, 201);
+    } catch (err) {
+      return jsonResponse(
+        { error: err.message || "No se pudo crear el enlace" },
+        err.status || 500
+      );
+    }
   }
 
   if (req.method === "PATCH") {

@@ -1,0 +1,25 @@
+{
+  "name": "Código 2FA",
+  "short_name": "Código 2FA",
+  "description": "Generador de códigos TOTP en el navegador. Funciona sin conexión después de la primera carga.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f6f4",
+  "theme_color": "#0f7a6c",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

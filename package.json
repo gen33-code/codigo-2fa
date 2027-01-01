@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/backend-test.mjs && node tests/totp-test.mjs && node tests/share-test.mjs"
+    "test": "node --test --test-concurrency=1 tests/backend-test.mjs tests/crypto-test.mjs && node tests/totp-test.mjs && node tests/share-test.mjs && node tests/paths-test.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "^10.0.0",

@@ -4,6 +4,10 @@ import {
   remainingSeconds,
 } from "./totp.js";
 import { buildShareUrl, parseHash } from "./share.js";
+import { apiUrl, backendUnavailableMessage, isGitHubPagesHost, siteBase } from "./paths.js";
+
+const PERSIST_KEY = "codigo-2fa-accounts";
+const PERSIST_FLAG = "codigo-2fa-persist";
 
 const $ = (id) => document.getElementById(id);
 
@@ -64,6 +68,11 @@ let scanBusy = false;
 let linkMode = false; // enlace compartido (#k=...) o privado (/c/..., ?id=)
 let privateMode = false;
 let privateToken = null;
+let generation = 0;
+let accounts = [];
+let activeAccountId = null;
+let persistSecrets = false;
+let addingAccount = false;
 let privateState = {
   label: "",
   period: 30,
@@ -203,13 +212,148 @@ function setLinkMode(on) {
 
 /* ---------- Generación local ---------- */
 
+function bumpGeneration() {
+  generation += 1;
+  return generation;
+}
+
+function accountIdFor(cfg) {
+  return [cfg.secret, cfg.algorithm, cfg.digits, cfg.period, cfg.issuer || "", cfg.account || ""].join("|");
+}
+
+function persistAccountsIfNeeded() {
+  try {
+    localStorage.setItem(PERSIST_FLAG, persistSecrets ? "1" : "0");
+    if (!persistSecrets) {
+      localStorage.removeItem(PERSIST_KEY);
+      return;
+    }
+    const payload = accounts.map((item) => ({
+      secret: item.config.secret,
+      issuer: item.config.issuer || "",
+      account: item.config.account || "",
+      algorithm: item.config.algorithm,
+      digits: item.config.digits,
+      period: item.config.period,
+    }));
+    localStorage.setItem(PERSIST_KEY, JSON.stringify(payload));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+function loadPersistedAccounts() {
+  try {
+    persistSecrets = localStorage.getItem(PERSIST_FLAG) === "1";
+    const box = $("persist-secrets");
+    if (box) box.checked = persistSecrets;
+    if (!persistSecrets) return;
+    const raw = localStorage.getItem(PERSIST_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return;
+    accounts = parsed
+      .filter((item) => item && item.secret)
+      .map((item) => ({
+        id: accountIdFor(item),
+        config: item,
+        lastCode: "",
+      }));
+  } catch {
+    accounts = [];
+  }
+}
+
+function renderAccounts() {
+  const list = $("accounts-list");
+  const tools = $("account-tools");
+  if (!list || !tools) return;
+  const show = !linkMode && !privateMode && accounts.length > 0;
+  tools.hidden = !show;
+  list.hidden = !show;
+  list.innerHTML = "";
+  if (!show) return;
+  for (const item of accounts) {
+    const row = document.createElement("div");
+    row.className = "account-row" + (item.id === activeAccountId ? " is-active" : "");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "account-pick";
+    const name = displayLabel(item.config) || "Cuenta 2FA";
+    btn.textContent = `${name} · ${item.lastCode ? formatCode(item.lastCode) : "······"}`;
+    btn.addEventListener("click", () => selectAccount(item.id));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "btn btn-soft btn-remove-account";
+    remove.textContent = "Quitar";
+    remove.addEventListener("click", () => removeAccount(item.id));
+    row.appendChild(btn);
+    row.appendChild(remove);
+    list.appendChild(row);
+  }
+}
+
+async function refreshAccountCodes() {
+  const seq = generation;
+  await Promise.all(
+    accounts.map(async (item) => {
+      try {
+        item.lastCode = await generateTOTP(item.config.secret, {
+          algorithm: item.config.algorithm,
+          digits: item.config.digits,
+          period: item.config.period,
+        });
+      } catch {
+        item.lastCode = "";
+      }
+    })
+  );
+  if (seq !== generation) return;
+  renderAccounts();
+}
+
+function upsertAccount(cfg) {
+  const id = accountIdFor(cfg);
+  const existing = accounts.find((item) => item.id === id);
+  if (existing) {
+    existing.config = cfg;
+  } else {
+    accounts.push({ id, config: cfg, lastCode: "" });
+  }
+  activeAccountId = id;
+  persistAccountsIfNeeded();
+  renderAccounts();
+}
+
+function selectAccount(id) {
+  const item = accounts.find((acc) => acc.id === id);
+  if (!item) return;
+  addingAccount = false;
+  els.input.value = "";
+  els.clear.hidden = true;
+  applyConfig(item.config);
+}
+
+function removeAccount(id) {
+  accounts = accounts.filter((item) => item.id !== id);
+  persistAccountsIfNeeded();
+  if (activeAccountId === id) {
+    const next = accounts[0];
+    if (next) applyConfig(next.config);
+    else applyConfig(null);
+  } else {
+    renderAccounts();
+  }
+}
+
 async function applyConfig(next, { announceReady = false } = {}) {
+  const seq = bumpGeneration();
   config = next;
   $("share-box").hidden = true;
   if (!config) {
     clearError();
     setIdleCode();
     if (!linkMode) setAccountLabel("");
+    renderAccounts();
     return;
   }
   try {
@@ -218,7 +362,9 @@ async function applyConfig(next, { announceReady = false } = {}) {
       digits: config.digits,
       period: config.period,
     };
-    const code = await generateTOTP(config.secret, opts);
+    const secretUsed = config.secret;
+    const code = await generateTOTP(secretUsed, opts);
+    if (seq !== generation || !config || config.secret !== secretUsed) return;
     clearError();
     lastCode = code;
     els.code.textContent = formatCode(code);
@@ -227,36 +373,45 @@ async function applyConfig(next, { announceReady = false } = {}) {
     els.copy.disabled = false;
     $("share-box").hidden = privateMode || linkMode;
     const label = displayLabel(config);
-    setAccountLabel(linkMode ? label : "");
+    setAccountLabel(linkMode ? label : label && accounts.length > 1 ? label : "");
     setMeta(formatMeta(config));
     updateCountdown();
-    await updateNextCode();
+    await updateNextCode(seq);
+    if (seq !== generation) return;
+    const current = accounts.find((item) => item.id === activeAccountId);
+    if (current) current.lastCode = code;
+    renderAccounts();
+    refreshAccountCodes();
     if (announceReady) {
       announce(label ? `Código generado para ${label}.` : "Código de verificación generado.");
     }
   } catch (err) {
+    if (seq !== generation) return;
     config = null;
     setIdleCode();
     showError(err.code || "invalid-base32");
   }
 }
 
-async function updateNextCode() {
+async function updateNextCode(seq = generation) {
   if (!config || privateMode) {
     els.next.hidden = true;
     return;
   }
   const period = config.period || 30;
+  const secretUsed = config.secret;
   try {
-    const next = await generateTOTP(config.secret, {
+    const next = await generateTOTP(secretUsed, {
       algorithm: config.algorithm,
       digits: config.digits,
       period,
       timestamp: Date.now() + period * 1000,
     });
+    if (seq !== generation || !config || config.secret !== secretUsed) return;
     els.nextValue.textContent = formatCode(next);
     els.next.hidden = false;
   } catch {
+    if (seq !== generation) return;
     els.next.hidden = true;
   }
 }
@@ -267,12 +422,23 @@ function readInput() {
   const raw = els.input.value;
   if (!String(raw).trim()) {
     clearError();
-    applyConfig(null);
+    if (!addingAccount && accounts.length && activeAccountId) {
+      const current = accounts.find((item) => item.id === activeAccountId);
+      if (current) {
+        applyConfig(current.config);
+        return;
+      }
+    }
+    if (!accounts.length) applyConfig(null);
     return;
   }
   try {
-    applyConfig(parseInput(raw));
+    const parsed = parseInput(raw);
+    upsertAccount(parsed);
+    addingAccount = false;
+    applyConfig(parsed);
   } catch (err) {
+    bumpGeneration();
     config = null;
     setIdleCode();
     showError(err.code || "invalid-base32");
@@ -301,17 +467,21 @@ async function tick() {
     return;
   }
   if (!config) return;
+  const seq = generation;
+  const secretUsed = config.secret;
   try {
-    const code = await generateTOTP(config.secret, {
+    const code = await generateTOTP(secretUsed, {
       algorithm: config.algorithm,
       digits: config.digits,
       period: config.period,
     });
+    if (seq !== generation || !config || config.secret !== secretUsed) return;
     if (code !== lastCode) {
       lastCode = code;
       els.code.textContent = formatCode(code);
       announce("El código se actualizó.");
-      updateNextCode();
+      updateNextCode(seq);
+      refreshAccountCodes();
     }
     updateCountdown();
   } catch {
@@ -323,23 +493,42 @@ async function tick() {
 
 async function copyText(value) {
   try {
-    await navigator.clipboard.writeText(value);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
   } catch {
-    const tmp = document.createElement("textarea");
-    tmp.value = value;
-    tmp.setAttribute("readonly", "");
-    tmp.style.position = "fixed";
-    tmp.style.left = "-9999px";
-    document.body.appendChild(tmp);
-    tmp.select();
-    document.execCommand("copy");
-    tmp.remove();
+    /* fallback below */
   }
+  const tmp = document.createElement("textarea");
+  tmp.value = value;
+  tmp.setAttribute("readonly", "");
+  tmp.style.position = "fixed";
+  tmp.style.left = "-9999px";
+  document.body.appendChild(tmp);
+  tmp.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  tmp.remove();
+  return Boolean(ok);
 }
 
 async function copyCode() {
   if (!lastCode) return;
-  await copyText(lastCode);
+  const ok = await copyText(lastCode);
+  if (!ok) {
+    announce("No se pudo copiar el código.");
+    els.copyLabel.textContent = "No se pudo copiar";
+    window.clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(() => {
+      els.copyLabel.textContent = "Copiar código";
+    }, 1800);
+    return;
+  }
   els.copy.classList.add("is-copied");
   els.copyLabel.textContent = "¡Copiado!";
   announce("Código copiado al portapapeles.");
@@ -643,7 +832,7 @@ function extractPrivateLinkId() {
   const params = new URLSearchParams(location.search);
   const qId = (params.get("id") || "").trim();
   if (qId) return qId;
-  const match = location.pathname.match(/^\/c\/([A-Za-z0-9_-]{6,64})\/?$/);
+  const match = location.pathname.match(/\/c\/([A-Za-z0-9_-]{6,64})\/?$/);
   return match ? match[1] : null;
 }
 
@@ -681,10 +870,21 @@ async function fetchPrivateCode() {
   if (!privateToken || privateState.fetching || privateState.fatalError) return;
   privateState.fetching = true;
   try {
-    const res = await fetch(`/api/code?id=${encodeURIComponent(privateToken)}`, {
+    if (isGitHubPagesHost()) {
+      privateState.fatalError = true;
+      showPrivateError("Backend no disponible", backendUnavailableMessage());
+      return;
+    }
+    const res = await fetch(`${apiUrl("/api/code")}?id=${encodeURIComponent(privateToken)}`, {
       cache: "no-store",
       credentials: "omit",
     });
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      privateState.fatalError = true;
+      showPrivateError("Backend no disponible", backendUnavailableMessage());
+      return;
+    }
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
@@ -695,7 +895,14 @@ async function fetchPrivateCode() {
       }
       if (res.status === 410) {
         privateState.fatalError = true;
-        showPrivateError("Enlace desactivado", data.error || "Este enlace fue desactivado por el administrador.");
+        const expired = /expir/i.test(data.error || "");
+        showPrivateError(expired ? "Enlace expirado" : "Enlace desactivado", data.error || "Este enlace fue desactivado por el administrador.");
+        return;
+      }
+      if (res.status === 429) {
+        privateState.retryAfterMs = Date.now() + 5000;
+        els.loadError.textContent = data.error || "Demasiadas consultas. Reintentando…";
+        els.loadError.hidden = false;
         return;
       }
       if (res.status === 404) {
@@ -769,6 +976,8 @@ function startPrivateMode(token) {
   els.next.hidden = true;
   setAccountLabel("Cargando código…");
   setMeta("");
+  const privacy = $("private-privacy");
+  if (privacy) privacy.hidden = false;
   fetchPrivateCode();
 }
 
@@ -790,9 +999,36 @@ els.input.addEventListener("paste", () => {
   window.setTimeout(readInput, 0);
 });
 els.clear.addEventListener("click", () => {
-  fillSecret("");
+  els.input.value = "";
+  els.clear.hidden = true;
+  if (activeAccountId) removeAccount(activeAccountId);
+  else applyConfig(null);
   announce("Se limpió la clave.");
 });
+
+const addAccountBtn = $("btn-add-account");
+if (addAccountBtn) {
+  addAccountBtn.addEventListener("click", () => {
+    addingAccount = true;
+    els.input.value = "";
+    els.clear.hidden = true;
+    els.input.focus();
+    announce("Pega la clave de la otra cuenta.");
+  });
+}
+
+const persistBox = $("persist-secrets");
+if (persistBox) {
+  persistBox.addEventListener("change", () => {
+    persistSecrets = persistBox.checked;
+    persistAccountsIfNeeded();
+    announce(
+      persistSecrets
+        ? "Las claves se guardarán en este navegador."
+        : "Se dejaron de guardar las claves en este navegador."
+    );
+  });
+}
 els.paste.addEventListener("click", pasteKey);
 els.copy.addEventListener("click", copyCode);
 els.code.addEventListener("click", copyCode);
@@ -823,9 +1059,22 @@ initTheme();
 setIdleCode();
 window.setInterval(tick, 200);
 
+if ("serviceWorker" in navigator) {
+  const swUrl = `${siteBase()}sw.js`;
+  navigator.serviceWorker.register(swUrl, { scope: siteBase() }).catch(() => {
+    /* offline install is optional */
+  });
+}
+
 const initialPrivateId = extractPrivateLinkId();
 if (initialPrivateId) {
   startPrivateMode(initialPrivateId);
 } else {
-  applyLocationHash();
+  applyLocationHash().then(() => {
+    if (linkMode || config) return;
+    loadPersistedAccounts();
+    if (accounts.length) {
+      applyConfig(accounts[0].config, { announceReady: true });
+    }
+  });
 }

@@ -23,6 +23,10 @@ const assets = [
   "robots.txt",
   "vendor",
   "home.css",
+  "site-base.js",
+  "paths.js",
+  "manifest.webmanifest",
+  "sw.js",
 ];
 
 for (const item of assets) {
