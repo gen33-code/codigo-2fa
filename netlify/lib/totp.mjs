@@ -21,6 +21,13 @@ const CANONICAL_ALGO = {
   sha512: "SHA-512",
 };
 
+export function parseStrictInt(raw, fallback) {
+  if (raw == null || raw === "") return fallback;
+  const text = String(raw).trim();
+  if (!/^[0-9]+$/.test(text)) return NaN;
+  return Number(text);
+}
+
 export function normalizeSecret(raw) {
   return String(raw || "")
     .trim()
@@ -90,11 +97,11 @@ export function parseSecretOrUri(rawInput) {
     base32Decode(secret);
 
     const algorithm = normalizeAlgorithm(url.searchParams.get("algorithm") || "SHA-1");
-    const digits = Number(url.searchParams.get("digits") || 6);
+    const digits = parseStrictInt(url.searchParams.get("digits"), 6);
     if (!Number.isInteger(digits) || digits < 6 || digits > 8) {
       throw Object.assign(new Error("Dígitos inválidos (6 a 8)"), { code: "invalid-digits" });
     }
-    const period = Number(url.searchParams.get("period") || 30);
+    const period = parseStrictInt(url.searchParams.get("period"), 30);
     if (!Number.isInteger(period) || period < 1 || period > 3600) {
       throw Object.assign(new Error("Periodo inválido"), { code: "invalid-period" });
     }

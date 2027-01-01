@@ -17,6 +17,11 @@
   status = 200
 
 [[redirects]]
+  from = "/c/site-base.js"
+  to = "/site-base.js"
+  status = 200
+
+[[redirects]]
   from = "/c/*"
   to = "/index.html"
   status = 200

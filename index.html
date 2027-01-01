@@ -14,9 +14,11 @@
     <meta name="theme-color" content="#0f7a6c" />
     <meta name="referrer" content="no-referrer" />
     <link rel="canonical" href="https://gen33-code.github.io/codigo-2fa/" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script src="./site-base.js"></script>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="es_LA" />
     <meta property="og:title" content="Generador de códigos 2FA online gratis" />
@@ -37,9 +39,9 @@
     <meta name="twitter:image" content="https://gen33-code.github.io/codigo-2fa/og.png" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'none'; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'none'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests"
     />
-    <link rel="stylesheet" href="/home.css" />
+    <link rel="stylesheet" href="./home.css" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -61,8 +63,8 @@
 
     <header class="topbar">
       <div class="topbar-inner">
-        <a class="brand" href="/" aria-label="Código 2FA, inicio">
-          <img class="brand-mark" src="/favicon.svg" width="30" height="30" alt="" />
+        <a class="brand" href="./" aria-label="Código 2FA, inicio">
+          <img class="brand-mark" src="./favicon.svg" width="30" height="30" alt="" />
           <span class="brand-name">Código 2FA</span>
         </a>
         <button type="button" class="theme-toggle" id="btn-theme" aria-pressed="false" aria-label="Cambiar apariencia">
@@ -80,7 +82,6 @@
       <h1 class="sr-only" id="titulo-principal">Generador de códigos 2FA online gratis</h1>
 
       <section class="tool-card" aria-label="Generador de códigos 2FA">
-        <!-- Entrada de la clave (solo en la página pública) -->
         <div class="pane pane-input" id="pane-input">
           <div class="pane-head">
             <label class="pane-label" for="secret-input">Clave secreta (2FA)</label>
@@ -120,6 +121,20 @@
             </div>
             <input id="qr-file" type="file" accept="image/*" hidden />
           </div>
+
+          <div class="account-tools" id="account-tools" hidden>
+            <button type="button" class="btn btn-soft" id="btn-add-account">Añadir otra cuenta</button>
+            <label class="persist-opt">
+              <input type="checkbox" id="persist-secrets" />
+              <span>Recordar las claves en este navegador</span>
+            </label>
+            <p class="persist-note" id="persist-note">
+              Si activas esta opción, las claves secretas se guardan en el almacenamiento local de este navegador. Cualquiera que use este dispositivo podrá verlas. No se envían a ningún servidor.
+            </p>
+          </div>
+
+          <div class="accounts-list" id="accounts-list" hidden></div>
+
           <div class="share-box" id="share-box" hidden>
             <div class="share-buttons">
               <button type="button" class="btn btn-share" id="btn-share" aria-describedby="share-note">
@@ -131,11 +146,12 @@
                 <span>Copiar enlace</span>
               </button>
             </div>
-            <p class="share-note" id="share-note">Quien tenga el enlace puede ver los códigos.</p>
+            <p class="share-note share-warning" id="share-note">
+              Atención: el enlace incluye la clave secreta. Quien lo tenga puede generar los códigos, y el enlace queda en el historial del navegador.
+            </p>
           </div>
         </div>
 
-        <!-- Salida: código y cuenta regresiva -->
         <div class="pane pane-output code-panel" id="pane-output">
           <p class="account-label" id="account-label" hidden></p>
 
@@ -174,6 +190,9 @@
 
             <p class="code-meta" id="code-meta" hidden></p>
             <p class="field-error load-error" id="load-error" role="alert" hidden></p>
+            <p class="privacy-notice" id="private-privacy" hidden>
+              Al abrir un enlace privado se registran tu IP, la ubicación aproximada y el dispositivo, para auditoría del administrador.
+            </p>
 
             <button type="button" class="btn btn-primary btn-copy" id="btn-copy" disabled>
               <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 3h9a2 2 0 0 1 2 2v11h-2V5H8V3zM5 7h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm0 2v10h9V9H5z"/></svg>
@@ -190,7 +209,7 @@
 
       <p class="privacy-line" id="privacy-line">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3zm-1 14-3.5-3.5 1.4-1.4L11 13.2l4.6-4.6 1.4 1.4L11 16z"/></svg>
-        <span>Tu clave se procesa solo en tu navegador; no se envía a ningún servidor.</span>
+        <span>En esta página la clave se procesa solo en tu navegador y no se envía a ningún servidor. Los enlaces privados del backend sí guardan la clave cifrada.</span>
       </p>
 
       <aside class="contact" aria-label="Contacto por WhatsApp">
@@ -221,7 +240,7 @@
       </div>
     </div>
 
-    <script src="/vendor/jsQR.js" defer></script>
-    <script type="module" src="/app.js"></script>
+    <script src="./vendor/jsQR.js" defer></script>
+    <script type="module" src="./app.js"></script>
   </body>
 </html>

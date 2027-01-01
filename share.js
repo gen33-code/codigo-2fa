@@ -3,7 +3,7 @@
  * El secreto va solo en el fragmento (#), nunca en la query.
  */
 
-import { mapAlgorithm, normalizeSecret, parseOtpauth } from "./totp.js";
+import { MAX_TOTP_PERIOD, mapAlgorithm, normalizeSecret, parseOtpauth, parseStrictInt } from "./totp.js";
 
 const PAGE_ANCHORS = new Set([
   "inicio",
@@ -25,7 +25,7 @@ function safeDecode(value) {
 }
 
 function normalizeDigits(raw, fallback = 6) {
-  const digits = raw == null || raw === "" ? fallback : parseInt(raw, 10);
+  const digits = parseStrictInt(raw, fallback);
   if (![6, 7, 8].includes(digits)) {
     throw Object.assign(new Error("invalid-digits"), { code: "invalid-digits" });
   }
@@ -33,8 +33,8 @@ function normalizeDigits(raw, fallback = 6) {
 }
 
 function normalizePeriod(raw, fallback = 30) {
-  const period = raw == null || raw === "" ? fallback : parseInt(raw, 10);
-  if (!Number.isFinite(period) || period < 1 || period > 180) {
+  const period = parseStrictInt(raw, fallback);
+  if (!Number.isInteger(period) || period < 1 || period > MAX_TOTP_PERIOD) {
     throw Object.assign(new Error("invalid-period"), { code: "invalid-period" });
   }
   return period;

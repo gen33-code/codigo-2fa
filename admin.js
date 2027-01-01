@@ -1,3 +1,5 @@
+import { apiUrl, backendUnavailableMessage, isGitHubPagesHost } from "./paths.js";
+
 const $ = (id) => document.getElementById(id);
 
 const views = {
@@ -13,11 +15,7 @@ const els = {
   refresh: $("btn-refresh"),
   toast: $("toast"),
 
-  formSetup: $("form-setup"),
-  setupPassword: $("setup-password"),
-  setupConfirm: $("setup-password-confirm"),
-  setupError: $("setup-error"),
-  btnSetup: $("btn-setup-submit"),
+  setupHelp: $("setup-help"),
 
   formLogin: $("form-login"),
   loginPassword: $("login-password"),
@@ -32,6 +30,7 @@ const els = {
   linkLabel: $("link-label"),
   linkNote: $("link-note"),
   linkSecret: $("link-secret"),
+  linkTtl: $("link-ttl"),
   createLinkError: $("create-link-error"),
   btnCreateLink: $("btn-create-link"),
 
@@ -136,7 +135,10 @@ function setFieldError(el, msg) {
 }
 
 async function api(path, options = {}) {
-  const res = await fetch(path, {
+  if (isGitHubPagesHost()) {
+    throw new Error(backendUnavailableMessage());
+  }
+  const res = await fetch(apiUrl(path), {
     credentials: "same-origin",
     cache: "no-store",
     headers: {
@@ -145,8 +147,12 @@ async function api(path, options = {}) {
     },
     ...options,
   });
+  const contentType = res.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    throw new Error(backendUnavailableMessage());
+  }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !path.startsWith("/api/admin/auth")) {
+  if (res.status === 401 && !String(path).startsWith("/api/admin/auth")) {
     showView("login");
     throw new Error("Sesión expirada. Inicia sesión nuevamente.");
   }
@@ -173,7 +179,8 @@ async function copyText(text) {
 }
 
 function privateLinkUrl(id) {
-  return `${location.origin}/c/${encodeURIComponent(id)}`;
+  const base = window.__SITE_BASE__ || "/";
+  return `${location.origin}${base}c/${encodeURIComponent(id)}`;
 }
 
 function whatsappLink(url, label) {
@@ -220,7 +227,10 @@ async function checkAuth() {
     const info = await api("/api/admin/auth");
     if (!info.configured) {
       showView("setup");
-      els.setupPassword.focus();
+      if (els.setupHelp) {
+        els.setupHelp.textContent =
+          "Define ADMIN_PASSWORD, SESSION_SECRET y SECRETS_KEY en Netlify. El primer visitante ya no puede crear la contraseña desde esta página.";
+      }
       return;
     }
     if (!info.authenticated) {
@@ -231,41 +241,10 @@ async function checkAuth() {
     showView("dashboard");
     await refreshAll();
   } catch (err) {
-    showView("login");
-    setFieldError(els.loginError, err.message);
+    showView("setup");
+    if (els.setupHelp) els.setupHelp.textContent = err.message;
   }
 }
-
-els.formSetup.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  setFieldError(els.setupError, "");
-  const pwd = els.setupPassword.value;
-  const confirm = els.setupConfirm.value;
-  if (pwd.length < 6) {
-    setFieldError(els.setupError, "La contraseña debe tener al menos 6 caracteres.");
-    return;
-  }
-  if (pwd !== confirm) {
-    setFieldError(els.setupError, "Las contraseñas no coinciden.");
-    return;
-  }
-  els.btnSetup.disabled = true;
-  try {
-    await api("/api/admin/auth", {
-      method: "POST",
-      body: JSON.stringify({ action: "setup", password: pwd }),
-    });
-    els.setupPassword.value = "";
-    els.setupConfirm.value = "";
-    showToast("Contraseña configurada");
-    showView("dashboard");
-    await refreshAll();
-  } catch (err) {
-    setFieldError(els.setupError, err.message);
-  } finally {
-    els.btnSetup.disabled = false;
-  }
-});
 
 els.formLogin.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -392,10 +371,11 @@ function renderLinks() {
     if (link.note) left.appendChild(el("p", "item-note", link.note));
     top.appendChild(left);
 
+    const expired = Boolean(link.expired);
     const statusPill = el(
       "span",
-      `pill ${link.active ? "pill-ok" : "pill-danger"}`,
-      link.active ? "Activo" : "Revocado"
+      `pill ${link.active && !expired ? "pill-ok" : "pill-danger"}`,
+      !link.active ? "Revocado" : expired ? "Expirado" : "Activo"
     );
     top.appendChild(statusPill);
     card.appendChild(top);
@@ -409,6 +389,7 @@ function renderLinks() {
     }
     meta.appendChild(el("span", "", `Clave: ${link.maskedSecret}`));
     meta.appendChild(el("span", "", `Consultas: ${link.queryCount}`));
+    if (link.expiresAt) meta.appendChild(el("span", "", `Expira: ${formatChileTime(link.expiresAt)}`));
     meta.appendChild(el("span", "", `Última: ${formatChileTime(link.lastQueryAt)}`));
     if (link.lastIp) {
       const ipWrap = el("span");
@@ -497,6 +478,7 @@ els.formCreateLink.addEventListener("submit", async (e) => {
         label: els.linkLabel.value.trim(),
         secret: els.linkSecret.value.trim(),
         note: els.linkNote.value.trim(),
+        ttlDays: Number(els.linkTtl && els.linkTtl.value) || 7,
       }),
     });
     const created = data.link;
@@ -532,6 +514,8 @@ function statusInfo(status) {
       return { text: "IP bloqueada", cls: "pill-danger" };
     case "revoked":
       return { text: "Revocado", cls: "pill-warn" };
+    case "expired":
+      return { text: "Expirado", cls: "pill-warn" };
     case "not_found":
       return { text: "No encontrado", cls: "pill-neutral" };
     default:

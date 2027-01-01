@@ -122,6 +122,10 @@ export async function isAuthConfigured(store) {
   return Boolean(cfg?.passwordHash);
 }
 
+export function isAdminPasswordSet() {
+  return Boolean(getEnv("ADMIN_PASSWORD"));
+}
+
 export async function getOrCreateSessionSecret(store) {
   const envSecret = getEnv("SESSION_SECRET");
   if (envSecret) return envSecret;
@@ -138,37 +142,23 @@ export async function getOrCreateSessionSecret(store) {
   return generated;
 }
 
-export async function saveInitialPassword(store, password) {
-  const already = await isAuthConfigured(store);
-  if (already) {
-    throw Object.assign(new Error("El panel ya tiene una contraseña configurada."), {
-      status: 409,
-    });
-  }
-  if (typeof password !== "string" || password.length < 6 || password.length > 128) {
-    throw Object.assign(new Error("La contraseña debe tener entre 6 y 128 caracteres."), {
-      status: 400,
-    });
-  }
-  const existing = (await getAuthConfig(store)) || {};
-  const sessionSecret = getEnv("SESSION_SECRET") || existing.sessionSecret || crypto.randomBytes(32).toString("hex");
-  const passwordHash = hashPassword(password);
-  await store.setJSON(AUTH_CONFIG_KEY, {
-    passwordHash,
-    sessionSecret,
-    createdAt: new Date().toISOString(),
-  });
-  return sessionSecret;
+export async function saveInitialPassword() {
+  throw Object.assign(
+    new Error(
+      "La configuración inicial pública está desactivada. Define ADMIN_PASSWORD en las variables de entorno de Netlify."
+    ),
+    { status: 403 }
+  );
 }
 
 export async function verifyAdminCredentials(store, password) {
   if (typeof password !== "string" || !password) return false;
+  const envPassword = getEnv("ADMIN_PASSWORD");
+  if (envPassword) {
+    return timingSafeStringEqual(password, envPassword);
+  }
   const cfg = await getAuthConfig(store);
   if (cfg?.passwordHash && verifyPassword(password, cfg.passwordHash)) {
-    return true;
-  }
-  const envPassword = getEnv("ADMIN_PASSWORD");
-  if (envPassword && timingSafeStringEqual(password, envPassword)) {
     return true;
   }
   return false;

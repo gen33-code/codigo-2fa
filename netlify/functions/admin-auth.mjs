@@ -24,7 +24,12 @@ export async function handleAdminAuthRequest(req, context, store) {
       isAuthConfigured(store),
       isRequestAuthenticated(req, store),
     ]);
-    return jsonResponse({ configured, authenticated });
+    return jsonResponse({
+      configured,
+      authenticated,
+      setupDisabled: true,
+      needsEnvPassword: !configured,
+    });
   }
 
   if (req.method !== "POST") {
@@ -69,8 +74,11 @@ export async function handleAdminAuthRequest(req, context, store) {
     const configured = await isAuthConfigured(store);
     if (!configured) {
       return jsonResponse(
-        { error: "Primero debes crear una contraseña de administrador." },
-        400
+        {
+          error:
+            "El panel no está configurado. Define ADMIN_PASSWORD en las variables de entorno de Netlify y vuelve a desplegar.",
+        },
+        503
       );
     }
 
