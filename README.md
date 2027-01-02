@@ -28,7 +28,7 @@ https://github.com/gen33-code/codigo-2fa/releases
 
 ### Cómo instalarla
 
-1. En el teléfono, abre el enlace de la release y descarga `codigo-2fa-1.0.0.apk` (o el archivo `.apk` de la versión más reciente).
+1. En el teléfono, abre el enlace de la release y descarga `codigo-2fa-1.0.1.apk` (o el archivo `.apk` de la versión más reciente). Si tenías la v1.0.0, desinstálala antes: esa primera APK se firmó con una clave temporal distinta.
 2. Ábrelo. Si Android lo pide, permite instalar aplicaciones de orígenes desconocidos para el navegador o el administrador de archivos.
 3. Abre **Código 2FA**.
 4. Pega una clave Base32 o un enlace `otpauth://`, o escanea un QR con la cámara / una imagen.
@@ -49,28 +49,22 @@ cd android
 ./gradlew assembleRelease
 ```
 
-El APK queda en `android/app/build/outputs/apk/release/app-release.apk`.
+El APK queda en `android/app/build/outputs/apk/release/app-release.apk`. La tarea `assembleRelease` exige las variables de firma (`CODIGO2FA_STORE_FILE`, `CODIGO2FA_STORE_PASSWORD`, `CODIGO2FA_KEY_ALIAS` y `CODIGO2FA_KEY_PASSWORD`); no firma con la clave de depuración.
 
 ### Firma y actualizaciones
 
-Para que una versión nueva se instale encima de la anterior, todas las APK tienen que firmarse con **la misma clave**. El workflow de GitHub Actions usa estos secretos del repositorio, si existen:
+Para que una versión nueva se instale encima de la anterior, todas las APK tienen que firmarse con **la misma clave**. El workflow de GitHub Actions exige estos secretos del repositorio:
 
 - `ANDROID_KEYSTORE_BASE64`: el archivo `.jks` o `.keystore` codificado en Base64
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
-Si esos secretos no están, el workflow genera una clave solo para esa ejecución. El APK se instala, pero una release posterior firmada con otra clave **no** se podrá actualizar encima: habría que desinstalar la app (y se pierden las claves guardadas). No subas el keystore ni las contraseñas al repositorio.
+Si falta cualquiera de esos secretos, el workflow **falla**. No genera una clave temporal ni publica un APK firmado de otra forma. Una release firmada con otra clave **no** se podrá actualizar encima: habría que desinstalar la app (y se pierden las claves guardadas). No subas el keystore ni las contraseñas al repositorio.
 
-Para crear la clave y los secretos (en tu máquina):
+La v1.0.0 se firmó con una clave efímera. Hay que desinstalarla antes de instalar v1.0.1 o posterior. A partir de v1.0.1 las releases usan la clave permanente.
 
-```bash
-keytool -genkeypair -noprompt -keystore codigo-2fa-release.jks -alias codigo2fa \
-  -keyalg RSA -keysize 2048 -validity 10000
-base64 -w 0 codigo-2fa-release.jks > codigo-2fa-release.jks.b64
-```
-
-Luego, en GitHub: Settings → Secrets and variables → Actions, y guarda el contenido del `.b64` y las contraseñas. Conserva el `.jks` en un lugar seguro.
+En GitHub: Settings → Secrets and variables → Actions. Conserva el `.jks` y las contraseñas en un lugar seguro: si se pierden, no habrá más actualizaciones.
 
 El workflow **Android APK** compila en pull requests y en `main`. Publica un GitHub Release con el APK cuando hay una etiqueta `v*` o cuando se lanza a mano (`workflow_dispatch`).
 
