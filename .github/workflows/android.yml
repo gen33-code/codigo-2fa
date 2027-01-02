@@ -26,9 +26,9 @@ on:
         type: boolean
         default: true
       tag:
-        description: "Etiqueta de la release (ejemplo v1.0.0)"
+        description: "Etiqueta de la release (ejemplo v1.0.1)"
         required: false
-        default: "v1.0.0"
+        default: "v1.0.1"
 
 permissions:
   contents: write
@@ -76,7 +76,7 @@ jobs:
           python3 scripts/make-android-icons.py
           node scripts/prepare-android-assets.mjs
 
-      - name: Configurar firma
+      - name: Configurar firma permanente
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -84,45 +84,62 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/signing"
-          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.jks"
-            echo "CODIGO2FA_STORE_FILE=$RUNNER_TEMP/signing/release.jks" >> "$GITHUB_ENV"
-            echo "CODIGO2FA_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "CODIGO2FA_KEY_ALIAS=${ANDROID_KEY_ALIAS:-codigo2fa}" >> "$GITHUB_ENV"
-            echo "CODIGO2FA_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
-            echo "SIGNED_WITH=release-keystore" >> "$GITHUB_ENV"
-          else
-            echo "No hay secretos de firma. Se genera una clave de esta ejecución para que el APK se pueda instalar."
-            KEYPASS="$(openssl rand -hex 16)"
-            keytool -genkeypair -noprompt \
-              -keystore "$RUNNER_TEMP/signing/ephemeral.jks" \
-              -alias codigo2fa \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KEYPASS" -keypass "$KEYPASS" \
-              -dname "CN=Codigo 2FA, OU=Android, O=Codigo 2FA, L=Unknown, ST=Unknown, C=CL"
-            echo "CODIGO2FA_STORE_FILE=$RUNNER_TEMP/signing/ephemeral.jks" >> "$GITHUB_ENV"
-            echo "CODIGO2FA_STORE_PASSWORD=$KEYPASS" >> "$GITHUB_ENV"
-            echo "CODIGO2FA_KEY_ALIAS=codigo2fa" >> "$GITHUB_ENV"
-            echo "CODIGO2FA_KEY_PASSWORD=$KEYPASS" >> "$GITHUB_ENV"
-            echo "SIGNED_WITH=ephemeral-keystore" >> "$GITHUB_ENV"
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "Falta el secreto de GitHub Actions: ${name}."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "La compilación de release exige un keystore permanente. No se genera una clave temporal."
+            echo "Crea los secretos ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS y ANDROID_KEY_PASSWORD."
+            exit 1
           fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.jks"
+          if [ ! -s "$RUNNER_TEMP/signing/release.jks" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 no se pudo decodificar a un keystore."
+            exit 1
+          fi
+          echo "CODIGO2FA_STORE_FILE=$RUNNER_TEMP/signing/release.jks" >> "$GITHUB_ENV"
+          echo "CODIGO2FA_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "CODIGO2FA_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "CODIGO2FA_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "SIGNED_WITH=release-keystore" >> "$GITHUB_ENV"
 
       - name: Compilar APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
 
-      - name: Copiar APK
+      - name: Verificar firma y copiar APK
         run: |
+          set -euo pipefail
+          VERSION_NAME="$(awk -F'"' '/versionName/{print $2; exit}' android/app/build.gradle.kts)"
+          APK_NAME="codigo-2fa-${VERSION_NAME}.apk"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p dist-apk
-          cp android/app/build/outputs/apk/release/app-release.apk dist-apk/codigo-2fa-1.0.0.apk
-          ls -lh dist-apk/codigo-2fa-1.0.0.apk
-          "$ANDROID_HOME/build-tools/"*/aapt dump badging dist-apk/codigo-2fa-1.0.0.apk | head -20
+          cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/${APK_NAME}"
+          ls -lh "dist-apk/${APK_NAME}"
+          "$BUILD_TOOLS/aapt" dump badging "dist-apk/${APK_NAME}" | sed -n '1,20p'
+          "$BUILD_TOOLS/apksigner" verify --print-certs "dist-apk/${APK_NAME}"
+          APK_SHA256="$("$BUILD_TOOLS/apksigner" verify --print-certs "dist-apk/${APK_NAME}" | awk -F': ' '/SHA-256 digest:/{print toupper($2); exit}')"
+          STORE_SHA256="$(keytool -list -v -keystore "$CODIGO2FA_STORE_FILE" -alias "$CODIGO2FA_KEY_ALIAS" -storepass "$CODIGO2FA_STORE_PASSWORD" | awk -F'SHA256: ' '/SHA256:/{gsub(":","",$2); print toupper($2); exit}')"
+          APK_SHA256_NORM="$(echo "$APK_SHA256" | tr -d ':[:space:]')"
+          STORE_SHA256_NORM="$(echo "$STORE_SHA256" | tr -d ':[:space:]')"
+          echo "Huella SHA-256 del APK: ${APK_SHA256}"
+          echo "Huella SHA-256 del keystore: ${STORE_SHA256}"
+          if [ -z "$APK_SHA256_NORM" ] || [ "$APK_SHA256_NORM" != "$STORE_SHA256_NORM" ]; then
+            echo "El certificado del APK no coincide con el keystore permanente."
+            exit 1
+          fi
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          echo "CERT_SHA256=${APK_SHA256}" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
           name: codigo-2fa-apk
-          path: dist-apk/codigo-2fa-1.0.0.apk
+          path: dist-apk/*.apk
           if-no-files-found: error
 
       - name: Publicar GitHub Release
@@ -138,14 +155,19 @@ jobs:
           fi
           NOTES="APK de Código 2FA ${TAG}.
 
+          Esta versión está firmada con una clave permanente. Las actualizaciones posteriores firmadas con la misma clave se instalarán encima, sin borrar las claves 2FA guardadas en el teléfono.
+
+          Si instalaste la v1.0.0, desinstálala primero: esa compilación usó una firma temporal distinta y Android no permite actualizar encima. Después instala esta versión.
+
           Instalación: descarga el archivo, ábrelo en el teléfono y permite instalar apps de orígenes desconocidos si Android lo pide.
 
           La app funciona sin internet. Las claves se calculan en el teléfono y no se envían a ningún servidor.
 
-          Firma de esta compilación: ${SIGNED_WITH}."
+          Firma de esta compilación: clave permanente (release-keystore).
+          Certificado SHA-256: ${CERT_SHA256}."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist-apk/codigo-2fa-1.0.0.apk --clobber
+            gh release upload "$TAG" "dist-apk/${APK_NAME}" --clobber
             gh release edit "$TAG" --notes "$NOTES"
           else
-            gh release create "$TAG" dist-apk/codigo-2fa-1.0.0.apk --title "Código 2FA ${TAG}" --notes "$NOTES"
+            gh release create "$TAG" "dist-apk/${APK_NAME}" --title "Código 2FA ${TAG}" --notes "$NOTES"
           fi

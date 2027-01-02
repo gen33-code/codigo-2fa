@@ -3,8 +3,15 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val storeFilePath = System.getenv("CODIGO2FA_STORE_FILE").orEmpty()
-val hasReleaseKey = storeFilePath.isNotBlank() && file(storeFilePath).exists()
+val releaseStoreFilePath = System.getenv("CODIGO2FA_STORE_FILE").orEmpty()
+val releaseStorePassword = System.getenv("CODIGO2FA_STORE_PASSWORD").orEmpty()
+val releaseKeyAlias = System.getenv("CODIGO2FA_KEY_ALIAS").orEmpty()
+val releaseKeyPassword = System.getenv("CODIGO2FA_KEY_PASSWORD").orEmpty()
+val hasReleaseKey = releaseStoreFilePath.isNotBlank() &&
+    file(releaseStoreFilePath).exists() &&
+    releaseStorePassword.isNotBlank() &&
+    releaseKeyAlias.isNotBlank() &&
+    releaseKeyPassword.isNotBlank()
 
 android {
     namespace = "app.codigo2fa"
@@ -14,18 +21,17 @@ android {
         applicationId = "app.codigo2fa"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     signingConfigs {
         if (hasReleaseKey) {
             create("release") {
-                storeFile = file(storeFilePath)
-                storePassword = System.getenv("CODIGO2FA_STORE_PASSWORD")
-                keyAlias = System.getenv("CODIGO2FA_KEY_ALIAS") ?: "codigo2fa"
-                keyPassword = System.getenv("CODIGO2FA_KEY_PASSWORD")
-                    ?: System.getenv("CODIGO2FA_STORE_PASSWORD")
+                storeFile = file(releaseStoreFilePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -33,10 +39,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = if (hasReleaseKey) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            if (hasReleaseKey) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }
@@ -48,6 +52,19 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any { task ->
+        task.name.contains("Release", ignoreCase = true) &&
+            (task.name.startsWith("assemble") || task.name.startsWith("bundle") || task.name.startsWith("package"))
+    }
+    if (wantsRelease && !hasReleaseKey) {
+        throw GradleException(
+            "La compilación release requiere CODIGO2FA_STORE_FILE, CODIGO2FA_STORE_PASSWORD, " +
+                "CODIGO2FA_KEY_ALIAS y CODIGO2FA_KEY_PASSWORD. No se firma con una clave temporal ni con la de depuración."
+        )
     }
 }
 
