@@ -117,13 +117,13 @@ jobs:
           set -euo pipefail
           VERSION_NAME="$(awk -F'"' '/versionName/{print $2; exit}' android/app/build.gradle.kts)"
           APK_NAME="codigo-2fa-${VERSION_NAME}.apk"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p dist-apk
           cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/${APK_NAME}"
           ls -lh "dist-apk/${APK_NAME}"
-          "$ANDROID_HOME/build-tools/"*/aapt dump badging "dist-apk/${APK_NAME}" | sed -n '1,20p'
-          APKSIGNER="$(echo "$ANDROID_HOME/build-tools/"*/apksigner)"
-          "$APKSIGNER" verify --print-certs "dist-apk/${APK_NAME}"
-          APK_SHA256="$("$APKSIGNER" verify --print-certs "dist-apk/${APK_NAME}" | awk -F': ' '/SHA-256 digest:/{print toupper($2); exit}')"
+          "$BUILD_TOOLS/aapt" dump badging "dist-apk/${APK_NAME}" | sed -n '1,20p'
+          "$BUILD_TOOLS/apksigner" verify --print-certs "dist-apk/${APK_NAME}"
+          APK_SHA256="$("$BUILD_TOOLS/apksigner" verify --print-certs "dist-apk/${APK_NAME}" | awk -F': ' '/SHA-256 digest:/{print toupper($2); exit}')"
           STORE_SHA256="$(keytool -list -v -keystore "$CODIGO2FA_STORE_FILE" -alias "$CODIGO2FA_KEY_ALIAS" -storepass "$CODIGO2FA_STORE_PASSWORD" | awk -F'SHA256: ' '/SHA256:/{gsub(":","",$2); print toupper($2); exit}')"
           APK_SHA256_NORM="$(echo "$APK_SHA256" | tr -d ':[:space:]')"
           STORE_SHA256_NORM="$(echo "$STORE_SHA256" | tr -d ':[:space:]')"
